@@ -1,0 +1,498 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LLM Benchmark Dashboard</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+  <style>
+    :root {
+      --bg: #0f1117;
+      --surface: #1a1d27;
+      --surface2: #22263a;
+      --border: #2e3348;
+      --text: #e8eaf0;
+      --muted: #8b90a8;
+      --accent: #6366f1;
+      --accent2: #8b5cf6;
+      --green: #10b981;
+      --yellow: #f59e0b;
+      --red: #ef4444;
+      --radius: 12px;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { background: var(--bg); color: var(--text); font-family: 'Inter', -apple-system, sans-serif; min-height: 100vh; }
+
+    /* ── Header ── */
+    header {
+      background: linear-gradient(135deg, #1a1d27 0%, #0f1117 100%);
+      border-bottom: 1px solid var(--border);
+      padding: 20px 32px;
+      display: flex; align-items: center; justify-content: space-between;
+    }
+    .logo { display: flex; align-items: center; gap: 12px; }
+    .logo-icon { width: 36px; height: 36px; background: linear-gradient(135deg, var(--accent), var(--accent2)); border-radius: 8px; display: grid; place-items: center; font-size: 18px; }
+    .logo h1 { font-size: 20px; font-weight: 700; background: linear-gradient(135deg, #a5b4fc, #c4b5fd); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+    .logo p { font-size: 12px; color: var(--muted); }
+    .badge { background: var(--surface2); border: 1px solid var(--border); border-radius: 20px; padding: 4px 12px; font-size: 12px; color: var(--muted); }
+
+    /* ── Layout ── */
+    main { max-width: 1400px; margin: 0 auto; padding: 32px; display: grid; gap: 24px; }
+
+    /* ── Cards ── */
+    .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 24px; }
+    .card-title { font-size: 14px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 16px; }
+
+    /* ── Prompt area ── */
+    .prompt-grid { display: grid; grid-template-columns: 1fr 320px; gap: 16px; align-items: start; }
+    @media (max-width: 900px) { .prompt-grid { grid-template-columns: 1fr; } }
+
+    textarea, input[type="text"] {
+      width: 100%; background: var(--surface2); border: 1px solid var(--border); border-radius: 8px;
+      color: var(--text); font-size: 14px; padding: 12px 14px; resize: vertical;
+      transition: border-color 0.2s;
+    }
+    textarea:focus, input:focus { outline: none; border-color: var(--accent); }
+    textarea { min-height: 100px; }
+
+    .model-checkboxes { display: flex; flex-direction: column; gap: 10px; }
+    .model-check { display: flex; align-items: center; gap: 10px; cursor: pointer; padding: 8px 12px; background: var(--surface2); border-radius: 8px; border: 1px solid var(--border); transition: border-color 0.2s; }
+    .model-check:hover { border-color: var(--accent); }
+    .model-check input { display: none; }
+    .model-check.selected { border-color: var(--accent); background: rgba(99,102,241,0.1); }
+    .dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
+    .check-label { font-size: 13px; font-weight: 500; }
+    .check-meta { font-size: 11px; color: var(--muted); margin-left: auto; }
+    .check-icon { font-size: 16px; color: var(--accent); margin-left: auto; opacity: 0; transition: opacity 0.2s; }
+    .model-check.selected .check-icon { opacity: 1; }
+
+    .run-btn {
+      margin-top: 16px; width: 100%; padding: 14px;
+      background: linear-gradient(135deg, var(--accent), var(--accent2));
+      border: none; border-radius: 8px; color: #fff; font-size: 15px; font-weight: 600;
+      cursor: pointer; transition: opacity 0.2s, transform 0.1s;
+    }
+    .run-btn:hover { opacity: 0.9; }
+    .run-btn:active { transform: scale(0.99); }
+    .run-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+    /* ── Stats row ── */
+    .stats-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 16px; }
+    .stat-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 20px; }
+    .stat-label { font-size: 12px; color: var(--muted); font-weight: 500; text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: 8px; }
+    .stat-value { font-size: 28px; font-weight: 700; color: var(--text); }
+    .stat-sub { font-size: 12px; color: var(--muted); margin-top: 4px; }
+    .stat-card.highlight-green { border-color: var(--green); }
+    .stat-card.highlight-green .stat-value { color: var(--green); }
+    .stat-card.highlight-yellow { border-color: var(--yellow); }
+    .stat-card.highlight-yellow .stat-value { color: var(--yellow); }
+    .stat-card.highlight-accent { border-color: var(--accent); }
+    .stat-card.highlight-accent .stat-value { color: var(--accent); }
+
+    /* ── Results table ── */
+    .results-grid { display: grid; gap: 12px; }
+    .result-row {
+      background: var(--surface2); border: 1px solid var(--border); border-radius: 10px;
+      display: grid; grid-template-columns: 2fr 1fr 1fr 1fr 1fr 1fr; gap: 12px;
+      padding: 16px 20px; align-items: start; transition: border-color 0.2s;
+    }
+    .result-row:hover { border-color: var(--accent); }
+    .result-row.winner-latency { border-left: 3px solid var(--green); }
+    .result-row.winner-cost { border-left: 3px solid var(--yellow); }
+    .result-row.error-row { opacity: 0.5; }
+    .model-name { display: flex; align-items: center; gap: 10px; font-weight: 600; }
+    .metric-label { font-size: 11px; color: var(--muted); margin-bottom: 4px; }
+    .metric-value { font-size: 16px; font-weight: 600; }
+    .metric-sub { font-size: 11px; color: var(--muted); }
+    .response-text { font-size: 13px; color: var(--muted); line-height: 1.5; max-height: 80px; overflow: hidden; cursor: pointer; position: relative; }
+    .response-text.expanded { max-height: none; }
+    .response-text::after { content: '... show more'; position: absolute; bottom: 0; right: 0; background: var(--surface2); color: var(--accent); font-size: 11px; padding-left: 4px; }
+    .response-text.expanded::after { display: none; }
+    .badge-winner { font-size: 10px; padding: 2px 8px; border-radius: 20px; font-weight: 600; margin-left: 6px; }
+    .badge-fastest { background: rgba(16,185,129,0.15); color: var(--green); }
+    .badge-cheapest { background: rgba(245,158,11,0.15); color: var(--yellow); }
+    .table-header { display: grid; grid-template-columns: 2fr 1fr 1fr 1fr 1fr 1fr; gap: 12px; padding: 8px 20px; }
+    .table-header span { font-size: 11px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; }
+
+    /* ── Charts ── */
+    .charts-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+    @media (max-width: 900px) { .charts-grid { grid-template-columns: 1fr; } }
+    .chart-container { position: relative; height: 260px; }
+
+    /* ── History ── */
+    .history-list { display: flex; flex-direction: column; gap: 8px; max-height: 300px; overflow-y: auto; }
+    .history-item { display: flex; align-items: center; gap: 12px; padding: 10px 14px; background: var(--surface2); border-radius: 8px; cursor: pointer; border: 1px solid transparent; transition: border-color 0.2s; }
+    .history-item:hover { border-color: var(--accent); }
+    .history-prompt { font-size: 13px; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .history-meta { font-size: 11px; color: var(--muted); white-space: nowrap; }
+
+    /* ── Loading ── */
+    .loading-overlay { display: none; position: fixed; inset: 0; background: rgba(15,17,23,0.8); backdrop-filter: blur(4px); z-index: 100; flex-direction: column; align-items: center; justify-content: center; gap: 16px; }
+    .loading-overlay.visible { display: flex; }
+    .spinner { width: 48px; height: 48px; border: 3px solid var(--border); border-top-color: var(--accent); border-radius: 50%; animation: spin 0.8s linear infinite; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .loading-text { color: var(--text); font-size: 15px; font-weight: 500; }
+    .loading-sub { color: var(--muted); font-size: 13px; }
+
+    /* ── Empty state ── */
+    .empty-state { text-align: center; padding: 60px 20px; color: var(--muted); }
+    .empty-icon { font-size: 48px; margin-bottom: 16px; }
+    .empty-state h3 { font-size: 18px; color: var(--text); margin-bottom: 8px; }
+    .empty-state p { font-size: 14px; }
+
+    /* ── Error ── */
+    .error-banner { background: rgba(239,68,68,0.1); border: 1px solid var(--red); border-radius: 8px; padding: 12px 16px; color: var(--red); font-size: 13px; display: none; }
+    .error-banner.visible { display: block; }
+
+    /* Modal */
+    .modal-bg { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.7); z-index: 200; align-items: center; justify-content: center; padding: 24px; }
+    .modal-bg.visible { display: flex; }
+    .modal { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 28px; max-width: 700px; width: 100%; max-height: 80vh; overflow-y: auto; }
+    .modal h3 { font-size: 16px; font-weight: 600; margin-bottom: 12px; }
+    .modal p { font-size: 14px; line-height: 1.7; color: var(--text); white-space: pre-wrap; }
+    .modal-close { margin-top: 16px; padding: 8px 20px; background: var(--surface2); border: 1px solid var(--border); border-radius: 6px; color: var(--text); cursor: pointer; font-size: 13px; }
+  </style>
+</head>
+<body>
+
+<header>
+  <div class="logo">
+    <div class="logo-icon">⚡</div>
+    <div>
+      <h1>LLM Benchmark Dashboard</h1>
+      <p>Compare cost, latency &amp; output quality across models</p>
+    </div>
+  </div>
+  <span class="badge">Built by Cynthia Omovoiye</span>
+</header>
+
+<main>
+
+  <!-- Input Card -->
+  <div class="card">
+    <div class="card-title">Run a Benchmark</div>
+    <div class="prompt-grid">
+      <div>
+        <div style="margin-bottom:8px; font-size:13px; color:var(--muted);">Your prompt</div>
+        <textarea id="promptInput" placeholder="e.g. Explain the difference between RAG and fine-tuning in 3 sentences."></textarea>
+        <div style="margin-top:12px; margin-bottom:8px; font-size:13px; color:var(--muted);">System prompt (optional)</div>
+        <input type="text" id="systemInput" placeholder="You are a helpful assistant." />
+        <div id="errorBanner" class="error-banner" style="margin-top:12px;"></div>
+        <button class="run-btn" id="runBtn" onclick="runBenchmark()">▶ Run Benchmark</button>
+      </div>
+      <div>
+        <div style="margin-bottom:10px; font-size:13px; color:var(--muted);">Select models to compare</div>
+        <div class="model-checkboxes" id="modelList"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Stats Row -->
+  <div class="stats-row" id="statsRow" style="display:none;">
+    <div class="stat-card highlight-green">
+      <div class="stat-label">⚡ Fastest</div>
+      <div class="stat-value" id="statFastest">—</div>
+      <div class="stat-sub" id="statFastestMs"></div>
+    </div>
+    <div class="stat-card highlight-yellow">
+      <div class="stat-label">💰 Cheapest</div>
+      <div class="stat-value" id="statCheapest">—</div>
+      <div class="stat-sub" id="statCheapestCost"></div>
+    </div>
+    <div class="stat-card highlight-accent">
+      <div class="stat-label">🚀 Most Tokens/s</div>
+      <div class="stat-value" id="statTps">—</div>
+      <div class="stat-sub" id="statTpsSub"></div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">📊 Total Benchmarks</div>
+      <div class="stat-value" id="statTotal">0</div>
+      <div class="stat-sub">this session</div>
+    </div>
+  </div>
+
+  <!-- Results -->
+  <div class="card" id="resultsCard">
+    <div class="card-title">Results</div>
+    <div id="resultsContent">
+      <div class="empty-state">
+        <div class="empty-icon">📊</div>
+        <h3>No benchmarks yet</h3>
+        <p>Select models above, enter a prompt, and click Run Benchmark.</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Charts -->
+  <div class="charts-grid" id="chartsSection" style="display:none;">
+    <div class="card">
+      <div class="card-title">Latency (ms)</div>
+      <div class="chart-container"><canvas id="latencyChart"></canvas></div>
+    </div>
+    <div class="card">
+      <div class="card-title">Cost per Request ($)</div>
+      <div class="chart-container"><canvas id="costChart"></canvas></div>
+    </div>
+    <div class="card">
+      <div class="card-title">Token Usage</div>
+      <div class="chart-container"><canvas id="tokenChart"></canvas></div>
+    </div>
+    <div class="card">
+      <div class="card-title">Tokens per Second</div>
+      <div class="chart-container"><canvas id="tpsChart"></canvas></div>
+    </div>
+  </div>
+
+  <!-- History -->
+  <div class="card">
+    <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:16px;">
+      <div class="card-title" style="margin-bottom:0;">Benchmark History</div>
+      <button onclick="clearHistory()" style="background:none; border:1px solid var(--border); border-radius:6px; color:var(--muted); font-size:12px; padding:4px 12px; cursor:pointer;">Clear</button>
+    </div>
+    <div class="history-list" id="historyList">
+      <div style="color:var(--muted); font-size:13px; text-align:center; padding:20px;">No history yet</div>
+    </div>
+  </div>
+
+</main>
+
+<!-- Loading -->
+<div class="loading-overlay" id="loadingOverlay">
+  <div class="spinner"></div>
+  <div class="loading-text">Running benchmark...</div>
+  <div class="loading-sub" id="loadingModels"></div>
+</div>
+
+<!-- Modal -->
+<div class="modal-bg" id="modalBg" onclick="if(event.target===this)closeModal()">
+  <div class="modal">
+    <h3 id="modalTitle"></h3>
+    <p id="modalBody"></p>
+    <button class="modal-close" onclick="closeModal()">Close</button>
+  </div>
+</div>
+
+<script>
+  let models = {};
+  let selectedModels = new Set();
+  let latencyChart, costChart, tokenChart, tpsChart;
+  let totalBenchmarks = 0;
+
+  const chartDefaults = {
+    responsive: true,
+    maintainAspectRatio: false,
+    plugins: { legend: { display: false } },
+    scales: {
+      x: { ticks: { color: '#8b90a8', font: { size: 11 } }, grid: { color: '#2e3348' } },
+      y: { ticks: { color: '#8b90a8', font: { size: 11 } }, grid: { color: '#2e3348' } }
+    }
+  };
+
+  async function loadModels() {
+    const res = await fetch('/api/models');
+    models = await res.json();
+    const list = document.getElementById('modelList');
+    list.innerHTML = '';
+    Object.entries(models).forEach(([id, meta], i) => {
+      const el = document.createElement('div');
+      el.className = 'model-check';
+      el.dataset.id = id;
+      el.innerHTML = `
+        <div class="dot" style="background:${meta.color}"></div>
+        <span class="check-label">${meta.label}</span>
+        <span class="check-meta">${meta.provider}</span>
+        <span class="check-icon">✓</span>`;
+      el.onclick = () => toggleModel(id, el);
+      list.appendChild(el);
+      // Select first two by default
+      if (i < 2) toggleModel(id, el);
+    });
+  }
+
+  function toggleModel(id, el) {
+    if (selectedModels.has(id)) {
+      selectedModels.delete(id);
+      el.classList.remove('selected');
+    } else {
+      selectedModels.add(id);
+      el.classList.add('selected');
+    }
+  }
+
+  async function runBenchmark() {
+    const prompt = document.getElementById('promptInput').value.trim();
+    const system = document.getElementById('systemInput').value.trim() || 'You are a helpful assistant.';
+    const errBanner = document.getElementById('errorBanner');
+    errBanner.classList.remove('visible');
+
+    if (!prompt) { showError('Please enter a prompt.'); return; }
+    if (selectedModels.size === 0) { showError('Please select at least one model.'); return; }
+
+    document.getElementById('loadingModels').textContent = `Benchmarking: ${[...selectedModels].join(', ')}`;
+    document.getElementById('loadingOverlay').classList.add('visible');
+    document.getElementById('runBtn').disabled = true;
+
+    try {
+      const res = await fetch('/api/benchmark', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ prompt, system_prompt: system, models: [...selectedModels], max_tokens: 500 })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || 'Benchmark failed');
+      totalBenchmarks++;
+      renderResults(data);
+      await loadHistory();
+    } catch (e) {
+      showError(e.message);
+    } finally {
+      document.getElementById('loadingOverlay').classList.remove('visible');
+      document.getElementById('runBtn').disabled = false;
+    }
+  }
+
+  function showError(msg) {
+    const b = document.getElementById('errorBanner');
+    b.textContent = '⚠ ' + msg;
+    b.classList.add('visible');
+  }
+
+  function renderResults(data) {
+    document.getElementById('statsRow').style.display = 'grid';
+    document.getElementById('chartsSection').style.display = 'grid';
+    document.getElementById('statTotal').textContent = totalBenchmarks;
+
+    const ok = data.results.filter(r => !r.error);
+    const fastest = ok.find(r => r.model_id === data.fastest_model);
+    const cheapest = ok.find(r => r.model_id === data.cheapest_model);
+    const bestTps = ok.find(r => r.model_id === data.most_tokens_per_second);
+
+    if (fastest) {
+      document.getElementById('statFastest').textContent = fastest.label;
+      document.getElementById('statFastestMs').textContent = fastest.latency_ms.toLocaleString() + ' ms';
+    }
+    if (cheapest) {
+      document.getElementById('statCheapest').textContent = cheapest.label;
+      document.getElementById('statCheapestCost').textContent = '$' + cheapest.cost_usd.toFixed(6);
+    }
+    if (bestTps) {
+      document.getElementById('statTps').textContent = bestTps.label;
+      document.getElementById('statTpsSub').textContent = bestTps.tokens_per_second + ' tok/s';
+    }
+
+    // Table
+    const container = document.getElementById('resultsContent');
+    let html = `<div class="table-header">
+      <span>Model</span><span>Latency</span><span>Tokens</span><span>Cost</span><span>Tok/s</span><span>Response</span>
+    </div>`;
+
+    data.results.forEach(r => {
+      const isFastest = r.model_id === data.fastest_model;
+      const isCheapest = r.model_id === data.cheapest_model;
+      const color = models[r.model_id]?.color || '#888';
+      const winner = isFastest ? 'winner-latency' : (isCheapest ? 'winner-cost' : '');
+      const errClass = r.error ? 'error-row' : '';
+
+      html += `<div class="result-row ${winner} ${errClass}">
+        <div class="model-name">
+          <div class="dot" style="background:${color};width:12px;height:12px;border-radius:50%;flex-shrink:0"></div>
+          <div>
+            <div>${r.label}
+              ${isFastest ? '<span class="badge-winner badge-fastest">⚡ Fastest</span>' : ''}
+              ${isCheapest ? '<span class="badge-winner badge-cheapest">💰 Cheapest</span>' : ''}
+            </div>
+            <div class="metric-sub">${r.provider}</div>
+          </div>
+        </div>
+        ${r.error ? `<div style="grid-column:span 5;color:var(--red);font-size:13px;">Error: ${r.error}</div>` : `
+        <div><div class="metric-label">Latency</div><div class="metric-value">${r.latency_ms.toLocaleString()}ms</div></div>
+        <div><div class="metric-label">Tokens</div><div class="metric-value">${r.total_tokens}</div><div class="metric-sub">${r.input_tokens}in / ${r.output_tokens}out</div></div>
+        <div><div class="metric-label">Cost</div><div class="metric-value">$${r.cost_usd.toFixed(5)}</div></div>
+        <div><div class="metric-label">Tok/s</div><div class="metric-value">${r.tokens_per_second}</div></div>
+        <div class="response-text" onclick="openModal('${r.label}', this)" data-full="${escHtml(r.response)}">${escHtml(r.response)}</div>
+        `}
+      </div>`;
+    });
+
+    container.innerHTML = html;
+    renderCharts(data);
+  }
+
+  function escHtml(s) {
+    return (s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  }
+
+  function openModal(title, el) {
+    document.getElementById('modalTitle').textContent = title + ' — Full Response';
+    document.getElementById('modalBody').textContent = el.dataset.full;
+    document.getElementById('modalBg').classList.add('visible');
+  }
+  function closeModal() { document.getElementById('modalBg').classList.remove('visible'); }
+
+  function destroyChart(c) { if (c) c.destroy(); }
+
+  function renderCharts(data) {
+    const ok = data.results.filter(r => !r.error);
+    const labels = ok.map(r => r.label);
+    const colors = ok.map(r => models[r.model_id]?.color || '#888');
+    const opts = JSON.parse(JSON.stringify(chartDefaults));
+
+    destroyChart(latencyChart);
+    destroyChart(costChart);
+    destroyChart(tokenChart);
+    destroyChart(tpsChart);
+
+    latencyChart = new Chart(document.getElementById('latencyChart'), {
+      type: 'bar', data: { labels, datasets: [{ data: ok.map(r => r.latency_ms), backgroundColor: colors, borderRadius: 6 }] },
+      options: { ...opts, scales: { ...opts.scales, y: { ...opts.scales.y, title: { display: true, text: 'ms', color: '#8b90a8' } } } }
+    });
+    costChart = new Chart(document.getElementById('costChart'), {
+      type: 'bar', data: { labels, datasets: [{ data: ok.map(r => r.cost_usd), backgroundColor: colors, borderRadius: 6 }] },
+      options: { ...opts, scales: { ...opts.scales, y: { ...opts.scales.y, title: { display: true, text: 'USD', color: '#8b90a8' } } } }
+    });
+    tokenChart = new Chart(document.getElementById('tokenChart'), {
+      type: 'bar', data: { labels, datasets: [
+        { label: 'Input', data: ok.map(r => r.input_tokens), backgroundColor: 'rgba(99,102,241,0.7)', borderRadius: 4 },
+        { label: 'Output', data: ok.map(r => r.output_tokens), backgroundColor: 'rgba(139,92,246,0.7)', borderRadius: 4 },
+      ]},
+      options: { ...opts, plugins: { legend: { display: true, labels: { color: '#8b90a8', font: { size: 11 } } } } }
+    });
+    tpsChart = new Chart(document.getElementById('tpsChart'), {
+      type: 'bar', data: { labels, datasets: [{ data: ok.map(r => r.tokens_per_second), backgroundColor: colors, borderRadius: 6 }] },
+      options: { ...opts, scales: { ...opts.scales, y: { ...opts.scales.y, title: { display: true, text: 'tokens/sec', color: '#8b90a8' } } } }
+    });
+  }
+
+  async function loadHistory() {
+    const res = await fetch('/api/history');
+    const history = await res.json();
+    const list = document.getElementById('historyList');
+    if (!history.length) {
+      list.innerHTML = '<div style="color:var(--muted);font-size:13px;text-align:center;padding:20px;">No history yet</div>';
+      return;
+    }
+    list.innerHTML = history.map(h => {
+      const ts = new Date(h.timestamp).toLocaleTimeString();
+      const modelCount = h.results.length;
+      return `<div class="history-item" onclick="restoreResult(${JSON.stringify(h).replace(/"/g,'&quot;')})">
+        <span style="font-size:16px">📋</span>
+        <span class="history-prompt">${escHtml(h.prompt)}</span>
+        <span class="history-meta">${modelCount} models · ${ts}</span>
+      </div>`;
+    }).join('');
+    document.getElementById('statTotal').textContent = totalBenchmarks;
+  }
+
+  function restoreResult(data) { renderResults(data); }
+
+  async function clearHistory() {
+    await fetch('/api/history', { method: 'DELETE' });
+    loadHistory();
+  }
+
+  // Init
+  loadModels();
+  loadHistory();
+</script>
+</body>
+</html>
